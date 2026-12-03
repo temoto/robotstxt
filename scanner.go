@@ -96,7 +96,9 @@ func (s *byteScanner) scan() string {
 	tok.Reset()
 	tok.WriteRune(s.ch)
 	s.nextChar()
-	for s.ch != -1 && !s.isSpace() && !s.isEol() {
+	for s.ch != -1 && !s.isSpace() && !s.isEol() && s.ch != '#' {
+		// A '#' ends the token and starts a comment (RFC 9309 2.2.3),
+		// even without preceding whitespace.
 		// Do not consider ":" to be a token separator if a first key token
 		// has already been found on this line (avoid cutting an absolute URL
 		// after the "http:")

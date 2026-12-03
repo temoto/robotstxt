@@ -301,3 +301,12 @@ func newHttpResponse(code int, body string) *http.Response {
 		ContentLength: int64(len(body)),
 	}
 }
+
+func TestInlineCommentWithoutSpace(t *testing.T) {
+	for _, rule := range []string{"Disallow: /foo/quz#qux", "Disallow: /foo/quz #qux", "Disallow: /foo/quz#"} {
+		r, err := FromString("User-agent: FooBot\n" + rule + "\nAllow: /\n")
+		require.NoError(t, err)
+		assert.False(t, r.TestAgent("/foo/quz", "FooBot"), rule)
+		assert.True(t, r.TestAgent("/foo/other", "FooBot"), rule)
+	}
+}
