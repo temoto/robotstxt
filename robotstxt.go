@@ -196,7 +196,7 @@ func (g *Group) Test(path string) bool {
 	if g.disallowAll {
 		return false
 	}
-	if r := g.findRule(path); r != nil {
+	if r := g.findRule(normalizePath(path)); r != nil {
 		return r.allow
 	}
 
@@ -241,4 +241,73 @@ func (g *Group) findRule(path string) (ret *rule) {
 		}
 	}
 	return
+}
+
+// normalizePath makes different spellings of the same path comparable.
+// RFC 9309, section 2.2.2, requires octets outside ASCII to be percent-encoded
+// and escaped unreserved characters to be decoded before paths are compared.
+//
+// Reserved characters are left as they are written, so "/a%2Fb" and "/a/b"
+// remain different paths. The hexadecimal digits of the remaining escapes are
+// converted to upper case. Malformed escapes are not changed.
+func normalizePath(path string) string {
+	if !needsNormalize(path) {
+		return path
+	}
+
+	const upperHex = "0123456789ABCDEF"
+	var b strings.Builder
+	b.Grow(len(path))
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		if c == '%' && i+2 < len(path) {
+			hi, ok1 := unhex(path[i+1])
+			lo, ok2 := unhex(path[i+2])
+			if ok1 && ok2 {
+				i += 2
+				if c = hi<<4 | lo; isUnreserved(c) {
+					b.WriteByte(c)
+				} else {
+					b.Write([]byte{'%', upperHex[hi], upperHex[lo]})
+				}
+				continue
+			}
+		}
+		if c >= 0x80 {
+			b.Write([]byte{'%', upperHex[c>>4], upperHex[c&0xF]})
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func needsNormalize(path string) bool {
+	for i := 0; i < len(path); i++ {
+		if path[i] == '%' || path[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
+// isUnreserved reports whether c is in the unreserved set of RFC 3986, section 2.3.
+func isUnreserved(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		return true
+	}
+	return c == '-' || c == '.' || c == '_' || c == '~'
+}
+
+func unhex(c byte) (byte, bool) {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0', true
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10, true
+	case 'A' <= c && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
 }

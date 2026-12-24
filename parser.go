@@ -163,7 +163,8 @@ func (p *parser) parseLine() (li *lineInfo, err error) {
 	// Helper closure for all path tokens (allow/disallow), common behaviour:
 	// - Consume t2 token
 	// - If empty, return unknown line info
-	// - Otherwise, normalize the path (add leading "/" if missing, remove trailing "*")
+	// - Otherwise, normalize the path (add leading "/" if missing, normalize
+	//   percent-encoding, remove trailing "*")
 	// - Detect if wildcards are present, if so, compile into a regexp
 	// - Return the specified line info
 	returnPathVal := func(t lineType) (*lineInfo, error) {
@@ -172,6 +173,7 @@ func (p *parser) parseLine() (li *lineInfo, err error) {
 			if !strings.HasPrefix(t2, "*") && !strings.HasPrefix(t2, "/") {
 				t2 = "/" + t2
 			}
+			t2 = normalizePath(t2)
 			t2 = strings.TrimRightFunc(t2, isAsterisk)
 			// From google's spec:
 			// Google, Bing, Yahoo, and Ask support a limited form of

@@ -301,3 +301,55 @@ func newHttpResponse(code int, body string) *http.Response {
 		ContentLength: int64(len(body)),
 	}
 }
+
+// RFC 9309, section 2.2.2
+func TestPercentEncoding(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		rule  string
+		path  string
+		allow bool
+	}{
+		// octets outside ASCII
+		{"/über", "/über/a", false},
+		{"/über", "/%C3%BCber/a", false},
+		{"/%C3%BCber", "/über/a", false},
+		{"/%E2%82%AC", "/€", false},
+		{"/foo/bar/%E3%83%84", "/foo/bar/ツ", false},
+		{"/foo/bar/ツ", "/foo/bar/%e3%83%84", false},
+		{"/über", "/uber", true},
+		// escaped unreserved characters
+		{"/private", "/%70rivate", false},
+		{"/%70rivate", "/private", false},
+		{"/foo/bar/baz", "/foo/bar/%62%61%7A", false},
+		{"/%7Ejoe/", "/~joe/index.html", false},
+		// reserved characters stay different from their escapes
+		{"/a%2Fb", "/a%2fb", false},
+		{"/a%2Fb", "/a/b", true},
+		{"/a/b", "/a%2Fb", true},
+		{"/a%3Fb", "/a?b", true},
+		// wildcards
+		{"/ü*/z$", "/%C3%BCx/z", false},
+		{"/ü*/z$", "/%C3%BCx/z1", true},
+		{"/*.%70hp$", "/index.php", false},
+		{"/a%2Ab", "/axb", true},
+		{"/a%24", "/a", true},
+		// malformed escapes
+		{"/100%", "/100%/x", false},
+		{"/a%zz", "/a%zz", false},
+		{"/a%4", "/a%4", false},
+	}
+	for _, c := range cases {
+		r, err := FromString("User-agent: *\nDisallow: " + c.rule + "\n")
+		require.NoError(t, err)
+		assert.Equal(t, c.allow, r.TestAgent(c.path, "foo"), "rule='%s' path='%s'", c.rule, c.path)
+	}
+}
+
+func TestPercentEncodingLongestMatch(t *testing.T) {
+	t.Parallel()
+	r, err := FromString("User-agent: *\nDisallow: /caf%C3%A9\nAllow: /café/menu\n")
+	require.NoError(t, err)
+	expectAccess(t, r, false, "/café", "foo")
+	expectAccess(t, r, true, "/caf%c3%a9/menu", "foo")
+}
